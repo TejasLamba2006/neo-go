@@ -15,7 +15,7 @@ const (
 	// generatePrices enables price CSV generation. To regenerate files in
 	// genOutDir, set it to true, run TestGenerateNativePriceCSV and
 	// set it back to false.
-	generatePrices = false
+	generatePrices = true
 	// genOutDir is a directory price CSV files are written to.
 	genOutDir = "benchmark_results"
 )
@@ -50,7 +50,7 @@ func TestGenerateNativePriceCSV(t *testing.T) {
 }
 
 var dynamicGenerators = map[string][]depGenerator{
-	nativenames.Management + ".GetContract": {
+	/* nativenames.Management + ".GetContract": {
 		{"nefsize", genManagementGetContractNEFSize},
 		{"refsdelta", func(t *testing.T, nopNs float64) []feebench.Sample {
 			return append(genManagementGetContractRefsDelta(t, nopNs), genManagementGetContractWorst(t, nopNs))
@@ -72,14 +72,14 @@ var dynamicGenerators = map[string][]depGenerator{
 		{"methodcount", genManagementMethodCount},
 		{"eventcount", genManagementEventCount},
 		{"paramcount", genManagementParamCount},
-	},
+	},*/
 	nativenames.Designation + ".GetDesignatedByRole": {
 		{"nodecount", genDesignateGetDesignatedByRole},
 	},
-	nativenames.Designation + ".DesignateAsRole": {
+	/*nativenames.Designation + ".DesignateAsRole": {
 		{"oldnodecount", genDesignateAsRoleOldNodeCount},
 		{"newnodecount", genDesignateAsRoleNewNodeCount},
-	},
+	},*/
 }
 
 type depGenerator struct {
@@ -88,7 +88,7 @@ type depGenerator struct {
 }
 
 var staticGenerators = map[string]func(t *testing.T, nopNs float64) float64{
-	nativenames.Management + ".IsContract": genManagementIsContract,
+	//nativenames.Management + ".IsContract": genManagementIsContract,
 }
 
 func combineRows(t *testing.T, deps []depGenerator, nopNs float64) (header []string, rows []feebench.Sample) {
