@@ -11,6 +11,7 @@ import (
 
 	"github.com/nspcc-dev/neo-go/pkg/config"
 	"github.com/nspcc-dev/neo-go/pkg/core/dao"
+	"github.com/nspcc-dev/neo-go/pkg/core/fee"
 	"github.com/nspcc-dev/neo-go/pkg/core/interop"
 	"github.com/nspcc-dev/neo-go/pkg/core/native/nativeids"
 	"github.com/nspcc-dev/neo-go/pkg/core/native/nativenames"
@@ -109,7 +110,9 @@ func NewDesignate(initialNodeRoles map[noderoles.Role]keys.PublicKeys) *Designat
 	desc := NewDescriptor("getDesignatedByRole", smartcontract.ArrayType,
 		manifest.NewParameter("role", smartcontract.IntegerType),
 		manifest.NewParameter("index", smartcontract.IntegerType))
-	md := NewMethodAndPrice(s.getDesignatedByRole, (1<<15)*vm.OpcodePriceMultiplier, callflag.ReadStates)
+	md := NewMethodAndPrice(s.getDesignatedByRole, (1<<15)*vm.OpcodePriceMultiplier, callflag.ReadStates, config.HFDefault, config.HFIara)
+	s.AddMethod(md, desc)
+	md = NewMethodAndPrice(s.getDesignatedByRole, 2*fee.DiskAccess /*current block index + designation lookup*/, callflag.ReadStates, config.HFIara)
 	s.AddMethod(md, desc)
 
 	desc = NewDescriptor("designateAsRole", smartcontract.VoidType,
@@ -253,6 +256,11 @@ func (s *Designate) getDesignatedByRole(ic *interop.Context, args []stackitem.It
 	pubs, _, err := s.GetDesignatedByRole(ic.DAO, r, uint32(index))
 	if err != nil {
 		panic(err)
+	}
+	if ic.IsHardforkEnabled(config.HFIara) {
+		if err := ic.VM.AddFemtoGas(ic.BaseExecFee() * 1158813 * int64(len(pubs))); err != nil {
+			panic(err)
+		}
 	}
 	return pubsToArray(pubs)
 }
