@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nspcc-dev/neo-go/internal/fakechain"
+	"github.com/nspcc-dev/neo-go/pkg/config"
 	"github.com/nspcc-dev/neo-go/pkg/config/netmode"
 	"github.com/nspcc-dev/neo-go/pkg/core/block"
 	"github.com/nspcc-dev/neo-go/pkg/core/dao"
@@ -69,14 +70,14 @@ func subSlice(arr []stackitem.Item, indices []int) []stackitem.Item {
 	return result
 }
 
-func initCheckMultisigVMNoArgs(container *transaction.Transaction) *vm.VM {
+func initCheckMultisigVMNoArgs(container *transaction.Transaction, cfg func(*config.Blockchain)) *vm.VM {
 	buf := make([]byte, 5)
 	buf[0] = byte(opcode.SYSCALL)
 	binary.LittleEndian.PutUint32(buf[1:], neoCryptoCheckMultisigID)
 
 	ic := interop.NewContext(
 		trigger.Verification,
-		fakechain.NewFakeChain(),
+		fakechain.NewFakeChainWithCustomCfg(cfg),
 		dao.NewSimple(storage.NewMemoryStore(), false),
 		interop.DefaultBaseExecFee*vm.ExecFeeFactorMultiplier, native.DefaultStoragePrice*vm.ExecFeeFactorMultiplier, nil, nil, nil, nil,
 		container,
@@ -93,7 +94,7 @@ func initCHECKMULTISIGVM(t *testing.T, n int, ik, is []int) *vm.VM {
 	tx.Signers = []transaction.Signer{{Account: util.Uint160{1, 2, 3}}}
 	tx.Scripts = []transaction.Witness{{}}
 
-	v := initCheckMultisigVMNoArgs(tx)
+	v := initCheckMultisigVMNoArgs(tx, nil)
 
 	pubs, sigs, _, err := initCHECKMULTISIG(hash.NetSha256(uint32(netmode.UnitTestNet), tx), n)
 	require.NoError(t, err)
@@ -162,7 +163,7 @@ func testCurveCHECKMULTISIGBad(t *testing.T) {
 		require.NoError(t, bw.Err)
 		script := bw.Bytes()
 
-		v := initCheckMultisigVMNoArgs(transaction.New(script, 0))
+		v := initCheckMultisigVMNoArgs(transaction.New(script, 0), nil)
 		v.LoadWithFlags(script, callflag.NoneFlag)
 		for v.Context().NextIP() < syscallOffset {
 			require.NoError(t, v.Step())
@@ -189,16 +190,115 @@ func testCurveCHECKMULTISIGBad(t *testing.T) {
 	tx.Scripts = []transaction.Witness{{}}
 
 	t.Run("invalid public keys", func(t *testing.T) {
-		v := initCheckMultisigVMNoArgs(tx)
+		v := initCheckMultisigVMNoArgs(tx, nil)
 		v.Estack().PushVal(sigs)
 		v.Estack().PushVal(arr)
 		require.Error(t, v.Run())
 	})
 	t.Run("invalid signatures", func(t *testing.T) {
-		v := initCheckMultisigVMNoArgs(tx)
+		v := initCheckMultisigVMNoArgs(tx, nil)
 		v.Estack().PushVal(arr)
 		v.Estack().PushVal(pubs)
 		require.Error(t, v.Run())
+	})
+}
+
+func TestECDSASecp256r1CheckMultisigValidatesAllKeysFromIara(t *testing.T) {
+	tx := transaction.New([]byte("NEO - An Open Network For Smart Economy"), 10)
+	tx.Signers = []transaction.Signer{{Account: util.Uint160{1, 2, 3}}}
+	tx.Scripts = []transaction.Witness{{}}
+
+	pubs, sigs, _, err := initCHECKMULTISIG(hash.NetSha256(uint32(netmode.UnitTestNet), tx), 2)
+	require.NoError(t, err)
+
+	pk1, pk2 := pubs[0], pubs[1]
+	sig1, sig2 := sigs[0], sigs[1]
+	zeroSig := stackitem.NewByteArray(make([]byte, keys.SignatureLen))
+	invalidKey := stackitem.NewByteArray([]byte{0xff, 0x00, 0x11})
+	offCurve := make([]byte, 65)
+	offCurve[0] = 0x04
+	offCurveKey := stackitem.NewByteArray(offCurve)
+	infinityKey := stackitem.NewByteArray([]byte{0x00})
+
+	withIara := func(c *config.Blockchain) {
+		c.Hardforks = map[string]uint32{
+			config.HFIara.String(): 0,
+		}
+	}
+
+	run := func(t *testing.T, cfg func(*config.Blockchain), pkeys, signatures []stackitem.Item, gasLimit int64) (*vm.VM, error) {
+		t.Helper()
+		v := initCheckMultisigVMNoArgs(tx, cfg)
+		v.SetGasLimit(gasLimit)
+		v.Estack().PushVal(signatures)
+		v.Estack().PushVal(pkeys)
+		return v, v.Run()
+	}
+
+	t.Run("pre-Iara", func(t *testing.T) {
+		t.Run("1-sig trailing invalid key ignored", func(t *testing.T) {
+			v, err := run(t, nil, []stackitem.Item{pk1, pk2, invalidKey}, []stackitem.Item{sig1}, -1)
+			require.NoError(t, err)
+			require.Equal(t, 1, v.Estack().Len())
+			require.True(t, v.Estack().Pop().Bool())
+		})
+		t.Run("2-sig middle invalid key ignored", func(t *testing.T) {
+			v, err := run(t, nil, []stackitem.Item{pk1, invalidKey, pk2}, []stackitem.Item{sig1, sig2}, -1)
+			require.NoError(t, err)
+			require.Equal(t, 1, v.Estack().Len())
+			require.True(t, v.Estack().Pop().Bool())
+		})
+		t.Run("2-sig trailing invalid key faults", func(t *testing.T) {
+			_, err := run(t, nil, []stackitem.Item{pk1, pk2, invalidKey}, []stackitem.Item{sig1, sig2}, -1)
+			require.Error(t, err)
+		})
+		t.Run("2-sig zero sigs trailing invalid key faults", func(t *testing.T) {
+			_, err := run(t, nil, []stackitem.Item{pk1, pk2, invalidKey}, []stackitem.Item{zeroSig, zeroSig}, -1)
+			require.Error(t, err)
+		})
+	})
+
+	t.Run("post-Iara", func(t *testing.T) {
+		t.Run("valid signatures", func(t *testing.T) {
+			v, err := run(t, withIara, []stackitem.Item{pk1, pk2}, []stackitem.Item{sig1, sig2}, -1)
+			require.NoError(t, err)
+			require.Equal(t, 1, v.Estack().Len())
+			require.True(t, v.Estack().Pop().Bool())
+		})
+		t.Run("wrong signature order", func(t *testing.T) {
+			v, err := run(t, withIara, []stackitem.Item{pk1, pk2}, []stackitem.Item{sig2, sig1}, -1)
+			require.NoError(t, err)
+			require.Equal(t, 1, v.Estack().Len())
+			require.False(t, v.Estack().Pop().Bool())
+		})
+		t.Run("1-sig trailing invalid key", func(t *testing.T) {
+			_, err := run(t, withIara, []stackitem.Item{pk1, pk2, invalidKey}, []stackitem.Item{sig1}, -1)
+			require.ErrorContains(t, err, "wrong public key #2")
+		})
+		t.Run("2-sig trailing invalid key", func(t *testing.T) {
+			_, err := run(t, withIara, []stackitem.Item{pk1, pk2, invalidKey}, []stackitem.Item{sig1, sig2}, -1)
+			require.ErrorContains(t, err, "wrong public key #2")
+		})
+		t.Run("2-sig middle invalid key", func(t *testing.T) {
+			_, err := run(t, withIara, []stackitem.Item{pk1, invalidKey, pk2}, []stackitem.Item{sig1, sig2}, -1)
+			require.ErrorContains(t, err, "wrong public key #1")
+		})
+		t.Run("off-curve uncompressed key", func(t *testing.T) {
+			_, err := run(t, withIara, []stackitem.Item{pk1, offCurveKey, pk2}, []stackitem.Item{sig1, sig2}, -1)
+			require.ErrorContains(t, err, "wrong public key #1")
+		})
+		t.Run("infinity key", func(t *testing.T) {
+			_, err := run(t, withIara, []stackitem.Item{pk1, infinityKey, pk2}, []stackitem.Item{sig1, sig2}, -1)
+			require.ErrorContains(t, err, "wrong public key #1")
+		})
+		t.Run("early false with invalid key", func(t *testing.T) {
+			_, err := run(t, withIara, []stackitem.Item{pk1, pk2, invalidKey}, []stackitem.Item{zeroSig, zeroSig}, -1)
+			require.ErrorContains(t, err, "wrong public key #2")
+		})
+		t.Run("insufficient gas before key decoding", func(t *testing.T) {
+			_, err := run(t, withIara, []stackitem.Item{invalidKey}, []stackitem.Item{sig1}, fee.ECDSAVerifyPreHuyao-1)
+			require.ErrorContains(t, err, vm.ErrGASLimitExceeded.Error())
+		})
 	})
 }
 
