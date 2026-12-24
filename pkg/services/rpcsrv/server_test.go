@@ -206,6 +206,19 @@ var rpcFunctionsWithUnsupportedStatesTestCases = map[string][]rpcTestCase{
 var rpcTestCases = map[string][]rpcTestCase{
 	"getapplicationlog": {
 		{
+			name:   "positive, transaction, system",
+			params: `["` + deploymentTxHash + `", "System"]`,
+			result: func(e *executor) any { return &result.ApplicationLog{} },
+			check: func(t *testing.T, e *executor, acc any) {
+				res, ok := acc.(*result.ApplicationLog)
+				require.True(t, ok)
+				expectedTxHash, err := util.Uint256DecodeStringLE(deploymentTxHash)
+				require.NoError(t, err)
+				assert.Equal(t, expectedTxHash, res.Container)
+				assert.Empty(t, res.Executions)
+			},
+		},
+		{
 			name:   "positive",
 			params: `["` + deploymentTxHash + `"]`,
 			result: func(e *executor) any { return &result.ApplicationLog{} },
@@ -245,6 +258,31 @@ var rpcTestCases = map[string][]rpcTestCase{
 				assert.Equal(t, 1, len(res.Executions))
 				assert.Equal(t, trigger.PostPersist, res.Executions[0].Trigger)
 				assert.Equal(t, vmstate.Halt, res.Executions[0].VMState)
+			},
+		},
+		{
+			name:   "positive, genesis block, system",
+			params: `["` + genesisBlockHash + `", "System"]`,
+			result: func(e *executor) any { return &result.ApplicationLog{} },
+			check: func(t *testing.T, e *executor, acc any) {
+				res, ok := acc.(*result.ApplicationLog)
+				require.True(t, ok)
+				assert.Equal(t, genesisBlockHash, res.Container.StringLE())
+				require.Len(t, res.Executions, 2)
+				assert.Equal(t, trigger.OnPersist, res.Executions[0].Trigger)
+				assert.Equal(t, trigger.PostPersist, res.Executions[1].Trigger)
+			},
+		},
+		{
+			name:   "positive, genesis block, lowercase system",
+			params: `["` + genesisBlockHash + `", "system"]`,
+			result: func(e *executor) any { return &result.ApplicationLog{} },
+			check: func(t *testing.T, e *executor, acc any) {
+				res, ok := acc.(*result.ApplicationLog)
+				require.True(t, ok)
+				require.Len(t, res.Executions, 2)
+				assert.Equal(t, trigger.OnPersist, res.Executions[0].Trigger)
+				assert.Equal(t, trigger.PostPersist, res.Executions[1].Trigger)
 			},
 		},
 		{

@@ -36,13 +36,16 @@ const (
 	// The functions can be invoked by creating an InvocationTransaction.
 	Application Type = 0x40
 
+	// System represents triggers invoked by the system during block persistence.
+	System Type = OnPersist | PostPersist
+
 	// All represents any trigger type.
 	All Type = OnPersist | PostPersist | Verification | Application
 )
 
 // FromString converts a string to the trigger Type.
 func FromString(str string) (Type, error) {
-	triggers := []Type{OnPersist, PostPersist, Verification, Application, All}
+	triggers := []Type{OnPersist, PostPersist, System, Verification, Application, All}
 	str = strings.ToLower(str)
 	for _, t := range triggers {
 		if strings.ToLower(t.String()) == str {

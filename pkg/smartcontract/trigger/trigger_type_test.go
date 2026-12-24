@@ -11,6 +11,7 @@ func TestStringer(t *testing.T) {
 	tests := map[Type]string{
 		OnPersist:    "OnPersist",
 		PostPersist:  "PostPersist",
+		System:       "System",
 		Application:  "Application",
 		Verification: "Verification",
 	}
@@ -23,6 +24,7 @@ func TestEncodeBynary(t *testing.T) {
 	tests := map[Type]byte{
 		OnPersist:    0x01,
 		PostPersist:  0x02,
+		System:       0x03,
 		Verification: 0x20,
 		Application:  0x40,
 	}
@@ -35,6 +37,7 @@ func TestDecodeBynary(t *testing.T) {
 	tests := map[Type]byte{
 		OnPersist:    0x01,
 		PostPersist:  0x02,
+		System:       0x03,
 		Verification: 0x20,
 		Application:  0x40,
 	}
@@ -47,6 +50,8 @@ func TestFromString(t *testing.T) {
 	testCases := map[string]Type{
 		"OnPersist":    OnPersist,
 		"PostPersist":  PostPersist,
+		"System":       System,
+		"system":       System,
 		"Application":  Application,
 		"Verification": Verification,
 		"All":          All,
